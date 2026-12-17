@@ -144,7 +144,7 @@ internal sealed class StatusService(
             payloadManifest?.BagItElement,
             cancellationToken);
 
-        if (errors.Any())
+        if (errors.Count != 0)
         {
             throw new DatasetIntegrityException("Inconsistencies found in BagIt files.", errors);
         }
