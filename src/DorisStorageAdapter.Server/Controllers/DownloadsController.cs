@@ -91,13 +91,25 @@ public sealed partial class DownloadsController(
     [ProducesResponseType<ErrorProblemDetails>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.ProblemJson)]
     [ProducesResponseType(typeof(void), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(void), StatusCodes.Status416RangeNotSatisfiable)]
-    public async Task<Results<FileStreamHttpResult, NotFound>> DownloadPublicFileAsync(
+    public async Task<Results<FileStreamHttpResult, RedirectHttpResult, NotFound>> DownloadPublicFileAsync(
        string identifier,
        string version,
        string filePath,
        CancellationToken cancellationToken)
     {
         var datasetVersion = CreateDatasetVersion(identifier, version);
+
+        var url = await _fileService.GenerateDownloadUrlAsync(
+            datasetVersion: datasetVersion,
+            filePath: filePath,
+            scope: FileAccessScope.Public,
+            cancellationToken: cancellationToken);
+
+        if (url != null)
+        {
+            Response.Headers.CacheControl = "no-store";
+            return TypedResults.Redirect(url.AbsoluteUri);
+        }
 
         var result = await GetDataAsync(
             datasetVersion: datasetVersion,

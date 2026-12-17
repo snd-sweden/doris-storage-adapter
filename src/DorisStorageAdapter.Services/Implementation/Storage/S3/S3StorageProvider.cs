@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http.Headers;
@@ -19,7 +20,8 @@ namespace DorisStorageAdapter.Services.Implementation.Storage.S3;
 internal sealed class S3StorageProvider(
     [FromKeyedServices(S3ClientKind.Regular)] IAmazonS3 client,
     [FromKeyedServices(S3ClientKind.RetriesDisabled)] IAmazonS3 retriesDisabledClient,
-    IOptions<S3StorageConfiguration> configuration) : IStorageProvider
+    IOptions<S3StorageConfiguration> configuration) 
+    : IStorageProvider, IDownloadUrlProvider
 {
     private readonly IAmazonS3 _client = client;
     private readonly IAmazonS3 _retriesDisabledClient = retriesDisabledClient;
@@ -232,7 +234,7 @@ internal sealed class S3StorageProvider(
 
             if (byteRange != null)
             {
-                request.ByteRange = new(byteRange.ToHttpRangeValue());
+                request.ByteRange = new(byteRange.HttpRangeValue);
             }
 
             var response = await _client.GetObjectAsync(request, cancellationToken);
@@ -311,5 +313,34 @@ internal sealed class S3StorageProvider(
                 Path: file.Key,
                 Size: file.Size.GetValueOrDefault());
         }
+    }
+
+    public async Task<Uri> GenerateDownloadUrlAsync(
+        string filePath,
+        TimeSpan expiresIn,
+        StorageDownloadUrlOptions options,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var expiresAt = DateTime.UtcNow.Add(expiresIn);
+
+        var request = new GetPreSignedUrlRequest
+        {
+            BucketName = _configuration.BucketName,
+            Expires = expiresAt,
+            Key = filePath,
+            Protocol = Protocol.HTTP,
+            Verb = HttpVerb.GET
+        };
+
+        request.ResponseHeaderOverrides.CacheControl = options.CacheControl;
+        request.ResponseHeaderOverrides.ContentDisposition =
+            options.HttpContentDispositionValue;
+        request.ResponseHeaderOverrides.ContentType = options.ContentType;
+
+        var url = await _client.GetPreSignedURLAsync(request);
+
+        return new Uri(url);
     }
 }

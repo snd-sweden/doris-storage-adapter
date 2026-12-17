@@ -487,6 +487,52 @@ internal sealed class FileService(
         return null;
     }
 
+    public async Task<Uri?> GenerateDownloadUrlAsync(
+        DatasetVersion datasetVersion,
+        string filePath,
+        FileAccessScope scope,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(datasetVersion);
+        ArgumentException.ThrowIfNullOrEmpty(filePath);
+
+        if (!IsValidFilePath(filePath))
+        {
+            return null;
+        }
+
+        if (!_datasetVersionValidator.IsValid(datasetVersion))
+        {
+            return null;
+        }
+
+        var bagContext = _bagContextFactory.Create(datasetVersion);
+
+        bool allow = await IsReadAccessToFilesAllowedAsync(
+            bagContext, scope, cancellationToken);
+
+        if (!allow)
+        {
+            return null;
+        }
+
+        string pathInBag = BagPathLayout.ToPathInBag(filePath);
+
+        var fetch = await bagContext.LoadBagItElementAsync<BagItFetch>(cancellationToken);
+        (bagContext, pathInBag) = ResolvePath(bagContext, fetch, pathInBag);
+
+        return await bagContext.GenerateDownloadUrlAsync(
+            pathInBag,
+            TimeSpan.FromMinutes(1),
+            new()
+            {
+                AsAttachment = true,
+                ContentType = GetMimeType(filePath),
+                FileName = filePath.Split('/').Last()
+            },
+            cancellationToken);
+    }
+
     public async Task<FileMetadata?> GetMetaDataAsync(
         DatasetVersion datasetVersion,
         string filePath,

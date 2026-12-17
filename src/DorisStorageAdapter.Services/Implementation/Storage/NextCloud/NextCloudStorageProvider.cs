@@ -282,7 +282,7 @@ internal sealed class NextCloudStorageProvider : IStorageProvider
         IReadOnlyCollection<KeyValuePair<string, string>> headers =
             byteRange == null
                 ? []
-                : [new(HttpRequestHeader.Range.ToString(), byteRange.ToHttpRangeValue())];
+                : [new(HttpRequestHeader.Range.ToString(), byteRange.HttpRangeValue)];
 
         var uri = GetWebDavFileUri(filePath);
 

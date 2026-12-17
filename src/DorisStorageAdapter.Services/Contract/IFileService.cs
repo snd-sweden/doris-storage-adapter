@@ -1,4 +1,5 @@
 ﻿using DorisStorageAdapter.Services.Contract.Models;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -30,6 +31,12 @@ public interface IFileService
         string filePath,
         FileAccessScope scope,
         ByteRange? byteRange,
+        CancellationToken cancellationToken);
+
+    Task<Uri?> GenerateDownloadUrlAsync(
+        DatasetVersion datasetVersion,
+        string filePath,
+        FileAccessScope scope,
         CancellationToken cancellationToken);
 
     Task<FileMetadata?> GetMetaDataAsync(

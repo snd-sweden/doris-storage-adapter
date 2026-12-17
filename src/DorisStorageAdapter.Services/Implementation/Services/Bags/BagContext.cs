@@ -147,6 +147,24 @@ internal sealed class BagContext
         return result with { Path = FromStoragePath(result.Path) };
     }
 
+    public async Task<Uri?> GenerateDownloadUrlAsync(
+        string pathInBag,
+        TimeSpan expiresIn,
+        StorageDownloadUrlOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (_storageProvider is not IDownloadUrlProvider provider)
+        {
+            return null;
+        }
+
+        return await provider.GenerateDownloadUrlAsync(
+            ToStoragePath(pathInBag),
+            expiresIn,
+            options,
+            cancellationToken);
+    }
+
     public async Task<bool> HasBeenPublishedAsync(CancellationToken cancellationToken) =>
         await GetFileMetadataAsync(BagItDeclaration.FileName, cancellationToken) != null;
 
