@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 docker run -q --rm -v "$PWD":/src \
-    mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:fe0fd4e93bd2fbb47c883b7a6369e5c8d3db8bf01cdc5981f6ee35fbdf3ff4fb \
+    mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:1c547a334138af68cb39bc40ac7cb312d805818994691ac7bd4548340947a0fa \
     bash -lc '
         git config --global --add safe.directory /src && 
         dotnet tool install -g minver-cli --version 8.0.0 > /dev/null && 
