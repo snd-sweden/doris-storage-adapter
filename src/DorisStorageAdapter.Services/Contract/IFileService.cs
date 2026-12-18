@@ -26,7 +26,15 @@ public interface IFileService
         string fromVersion,
         CancellationToken cancellationToken);
 
-    Task<FileData?> GetDataAsync(
+    Task<FileDownloadResult?> GetDownloadAsync(
+        DatasetVersion datasetVersion,
+        string filePath,
+        FileAccessScope scope,
+        ByteRange? byteRange,
+        bool headOnly,
+        CancellationToken cancellationToken);
+
+    Task<FileDownloadData?> GetDataAsync(
         DatasetVersion datasetVersion,
         string filePath,
         FileAccessScope scope,

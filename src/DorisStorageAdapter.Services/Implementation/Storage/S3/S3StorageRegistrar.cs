@@ -41,7 +41,7 @@ internal sealed class S3StorageRegistrar : IStorageProviderRegistrar
         var s3ClientConfig = new AmazonS3Config
         {
             ForcePathStyle = config.ForcePathStyle,
-            ServiceURL = config.ServiceUrl,
+            ServiceURL = config.ServiceUrl.AbsoluteUri,
 
             RequestChecksumCalculation =
                    config.RequestChecksumCalculationEnabled

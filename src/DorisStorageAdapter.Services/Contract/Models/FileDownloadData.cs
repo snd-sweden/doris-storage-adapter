@@ -2,8 +2,8 @@
 
 namespace DorisStorageAdapter.Services.Contract.Models;
 
-public sealed record FileData(
+public sealed record FileDownloadData(
     string? ContentType,
     long Size,
     Stream Stream,
-    long StreamLength);
+    long StreamLength) : FileDownloadResult;

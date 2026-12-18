@@ -6,9 +6,10 @@ namespace DorisStorageAdapter.Services.Implementation.Storage;
 
 internal interface IDownloadUrlProvider
 {
-    Task<Uri> GenerateDownloadUrlAsync(
+    Task<StorageDownloadUrl> GenerateDownloadUrlAsync(
         string filePath,
-        TimeSpan expiresIn,
+        TimeSpan expiresIn, // Baka in expireIn och headOnly i StorageDownloadUrlOptions?
         StorageDownloadUrlOptions options,
+        bool headOnly,
         CancellationToken cancellationToken);
 }

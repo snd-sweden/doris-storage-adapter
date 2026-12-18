@@ -7,7 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http.Headers;
@@ -20,12 +19,14 @@ namespace DorisStorageAdapter.Services.Implementation.Storage.S3;
 internal sealed class S3StorageProvider(
     [FromKeyedServices(S3ClientKind.Regular)] IAmazonS3 client,
     [FromKeyedServices(S3ClientKind.RetriesDisabled)] IAmazonS3 retriesDisabledClient,
-    IOptions<S3StorageConfiguration> configuration) 
+    IOptions<S3StorageConfiguration> configuration,
+    TimeProvider timeProvider) 
     : IStorageProvider, IDownloadUrlProvider
 {
     private readonly IAmazonS3 _client = client;
     private readonly IAmazonS3 _retriesDisabledClient = retriesDisabledClient;
     private readonly S3StorageConfiguration _configuration = configuration.Value;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     private const int MultipartThreshold = 128 * 1024 * 1024;
     private const int PreferredPartSize = 64 * 1024 * 1024;
@@ -315,24 +316,34 @@ internal sealed class S3StorageProvider(
         }
     }
 
-    public async Task<Uri> GenerateDownloadUrlAsync(
+    public async Task<StorageDownloadUrl> GenerateDownloadUrlAsync(
         string filePath,
         TimeSpan expiresIn,
         StorageDownloadUrlOptions options,
+        bool headOnly,
         CancellationToken cancellationToken)
     {
+        // Använd separat client som går att konfa med separat service URL
+
         cancellationToken.ThrowIfCancellationRequested();
 
-        var expiresAt = DateTime.UtcNow.Add(expiresIn);
+        var expiresAt = _timeProvider.GetUtcNow().Add(expiresIn).UtcDateTime;
 
         var request = new GetPreSignedUrlRequest
         {
             BucketName = _configuration.BucketName,
             Expires = expiresAt,
             Key = filePath,
-            Protocol = Protocol.HTTP,
-            Verb = HttpVerb.GET
+            Protocol = _configuration.ServiceUrl.Scheme == Uri.UriSchemeHttp
+                ? Protocol.HTTP
+                : Protocol.HTTPS,
+            Verb = headOnly 
+                ? HttpVerb.HEAD
+                : HttpVerb.GET
         };
+
+        // Sätt cache no-store om ej public?
+        // Görs från service i så fall
 
         request.ResponseHeaderOverrides.CacheControl = options.CacheControl;
         request.ResponseHeaderOverrides.ContentDisposition =
@@ -341,6 +352,6 @@ internal sealed class S3StorageProvider(
 
         var url = await _client.GetPreSignedURLAsync(request);
 
-        return new Uri(url);
+        return new(new Uri(url), expiresAt);
     }
 }

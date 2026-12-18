@@ -1,12 +1,12 @@
-﻿using System.ComponentModel.DataAnnotations;
+﻿using System;
+using System.ComponentModel.DataAnnotations;
 
 namespace DorisStorageAdapter.Services.Implementation.Storage.S3;
 
 internal sealed record S3StorageConfiguration
 {
     [Required]
-    [Url]
-    public required string ServiceUrl { get; init; }
+    public required Uri ServiceUrl { get; init; }
     [Required]
     public required string BucketName { get; init; }
     [Required]

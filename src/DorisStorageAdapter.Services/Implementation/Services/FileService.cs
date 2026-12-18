@@ -372,7 +372,7 @@ internal sealed class FileService(
         await bagContext.StoreBagItElementAsync(manifest, CancellationToken.None);
     }
 
-    public async Task<FileData?> GetDataAsync(
+    public async Task<FileDownloadData?> GetDataAsync(
         DatasetVersion datasetVersion,
         string filePath,
         FileAccessScope scope,
@@ -437,7 +437,7 @@ internal sealed class FileService(
             cancellationToken);
     }
 
-    public async Task<FileData?> GetDataCoreAsync(
+    public async Task<FileDownloadData?> GetDataCoreAsync(
         DatasetVersion datasetVersion,
         string filePath,
         FileAccessScope scope,
@@ -521,7 +521,7 @@ internal sealed class FileService(
         var fetch = await bagContext.LoadBagItElementAsync<BagItFetch>(cancellationToken);
         (bagContext, pathInBag) = ResolvePath(bagContext, fetch, pathInBag);
 
-        return await bagContext.GenerateDownloadUrlAsync(
+        var result = await bagContext.GenerateDownloadUrlAsync(
             pathInBag,
             TimeSpan.FromMinutes(1),
             new()
@@ -530,7 +530,102 @@ internal sealed class FileService(
                 ContentType = GetMimeType(filePath),
                 FileName = filePath.Split('/').Last()
             },
+            false,
             cancellationToken);
+
+        return result?.Url;
+    }
+
+    public async Task<FileDownloadResult?> GetDownloadAsync(
+        DatasetVersion datasetVersion, 
+        string filePath, 
+        FileAccessScope scope, 
+        ByteRange? byteRange, 
+        bool headOnly, 
+        CancellationToken cancellationToken)
+    {
+        // Lägg till audit
+
+        ArgumentNullException.ThrowIfNull(datasetVersion);
+        ArgumentException.ThrowIfNullOrEmpty(filePath);
+
+        if (!IsValidFilePath(filePath))
+        {
+            return null;
+        }
+
+        if (!_datasetVersionValidator.IsValid(datasetVersion))
+        {
+            return null;
+        }
+
+        var bagContext = _bagContextFactory.Create(datasetVersion);
+
+        bool allow = await IsReadAccessToFilesAllowedAsync(
+            bagContext, scope, cancellationToken);
+
+        if (!allow)
+        {
+            return null;
+        }
+
+        string pathInBag = BagPathLayout.ToPathInBag(filePath);
+
+        var fetch = await bagContext.LoadBagItElementAsync<BagItFetch>(cancellationToken);
+        (bagContext, pathInBag) = ResolvePath(bagContext, fetch, pathInBag);
+
+        var url = await bagContext.GenerateDownloadUrlAsync(
+            pathInBag,
+            scope == FileAccessScope.Public
+                ? TimeSpan.FromHours(1)
+                : TimeSpan.FromSeconds(30),
+            new()
+            {
+                AsAttachment = true,
+                ContentType = GetMimeType(filePath),
+                FileName = filePath.Split('/').Last()
+            },
+            headOnly,
+            cancellationToken);
+
+        if (url != null)
+        {
+            return new FileDownloadUrl(
+                url.Url,
+                url.ExpiresAt);
+        }
+
+        // Slå ihop logiken så att FileDownloadData bara skapas på ett ställe?
+        if (headOnly)
+        {
+            var metadata = await bagContext.GetFileMetadataAsync(
+                pathInBag, cancellationToken);
+
+            if (metadata != null)
+            {
+                return new FileDownloadData(
+                    ContentType: GetMimeType(filePath),
+                    Size: metadata.Size,
+                    Stream: Stream.Null,
+                    StreamLength: 0);
+            }
+        }
+        else
+        {
+            var data = await bagContext.GetFileDataAsync(
+                pathInBag, byteRange, cancellationToken);
+
+            if (data != null)
+            {
+                return new FileDownloadData(
+                    ContentType: GetMimeType(filePath),
+                    Size: data.Size,
+                    Stream: data.Stream,
+                    StreamLength: data.StreamLength);
+            }
+        }
+
+        return null;
     }
 
     public async Task<FileMetadata?> GetMetaDataAsync(

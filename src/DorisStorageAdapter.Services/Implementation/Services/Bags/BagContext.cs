@@ -147,10 +147,11 @@ internal sealed class BagContext
         return result with { Path = FromStoragePath(result.Path) };
     }
 
-    public async Task<Uri?> GenerateDownloadUrlAsync(
+    public async Task<StorageDownloadUrl?> GenerateDownloadUrlAsync(
         string pathInBag,
         TimeSpan expiresIn,
         StorageDownloadUrlOptions options,
+        bool headOnly,
         CancellationToken cancellationToken)
     {
         if (_storageProvider is not IDownloadUrlProvider provider)
@@ -162,6 +163,7 @@ internal sealed class BagContext
             ToStoragePath(pathInBag),
             expiresIn,
             options,
+            headOnly,
             cancellationToken);
     }
 

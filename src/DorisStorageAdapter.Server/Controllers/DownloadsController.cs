@@ -28,11 +28,13 @@ public sealed partial class DownloadsController(
     IFileService fileService,
     ISystemService systemService,
     IOptions<SecurityConfiguration> securityConfiguration,
-    ITenantResolver tenantResolver) : BaseController(tenantResolver)
+    ITenantResolver tenantResolver,
+    TimeProvider timeProvider) : BaseController(tenantResolver)
 {
     private readonly IFileService _fileService = fileService;
     private readonly ISystemService _systemService = systemService;
     private readonly SecurityConfiguration _securityConfiguration = securityConfiguration.Value;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     private const string CorsPrefix = nameof(DownloadsController) + "_";
     public const string DownloadPublicFileCorsPolicyName = CorsPrefix + nameof(DownloadPublicFileAsync);
@@ -97,32 +99,41 @@ public sealed partial class DownloadsController(
        string filePath,
        CancellationToken cancellationToken)
     {
-        var datasetVersion = CreateDatasetVersion(identifier, version);
-
-        var url = await _fileService.GenerateDownloadUrlAsync(
-            datasetVersion: datasetVersion,
-            filePath: filePath,
-            scope: FileAccessScope.Public,
-            cancellationToken: cancellationToken);
-
-        if (url != null)
-        {
-            Response.Headers.CacheControl = "no-store";
-            return TypedResults.Redirect(url.AbsoluteUri);
-        }
-
-        var result = await GetDataAsync(
-            datasetVersion: datasetVersion,
-            filePath: filePath,
-            scope: FileAccessScope.Public,
-            cancellationToken: cancellationToken);
-
-        if (result == null)
+        if (string.IsNullOrEmpty(filePath))
         {
             return TypedResults.NotFound();
         }
 
-        return result;
+        ByteRange? ParseByteRange()
+        {
+            var rangeHeader = Request.GetTypedHeaders().Range;
+            if (rangeHeader != null && rangeHeader.Ranges.Count == 1)
+            {
+                var rangeItem = rangeHeader.Ranges.First();
+                return new(rangeItem.From, rangeItem.To);
+            }
+
+            return null;
+        }
+
+        var datasetVersion = CreateDatasetVersion(identifier, version);
+
+        var result = await _fileService.GetDownloadAsync(
+            datasetVersion: datasetVersion,
+            filePath: filePath,
+            scope: FileAccessScope.Public,
+            byteRange: ParseByteRange(),
+            headOnly: Request.Method == HttpMethods.Head,
+            cancellationToken: cancellationToken);
+
+        return result switch
+        {
+            FileDownloadUrl url => CreateRedirect(url, FileAccessScope.Public),
+
+            FileDownloadData data => CreateFileStream(filePath, data),
+
+            _ => TypedResults.NotFound()
+        };
     }
 
     [HttpGet("downloads/draft/{identifier}/{version}.zip")]
@@ -177,10 +188,48 @@ public sealed partial class DownloadsController(
             cancellationToken: cancellationToken);
     }
 
+    private RedirectHttpResult CreateRedirect(FileDownloadUrl downloadUrl, FileAccessScope scope)
+    {
+        if (scope == FileAccessScope.Public)
+        {
+            var remaining = downloadUrl.ExpiresAt
+                - _timeProvider.GetUtcNow().UtcDateTime
+                - TimeSpan.FromSeconds(30);
+
+            Response.Headers.CacheControl =
+                remaining > TimeSpan.Zero
+                    ? $"public, max-age={(int)remaining.TotalSeconds}"
+                    : "no-store";
+        }
+        else
+        {
+            Response.Headers.CacheControl = "no-store";
+        }
+
+        return TypedResults.Redirect(
+            downloadUrl.Url.AbsoluteUri, false, true);
+    }
+
     private sealed record ResponseStream(
         Stream Stream,
         string? ContentType,
         long Size);
+
+    private static FileStreamHttpResult CreateFileStream(string filePath, FileDownloadData data)
+    {
+        // Use a virtual seekable stream here in order for TypedResults.Stream()
+        // to work as intended when using byte ranges.
+        // fileData.Stream as returned from fileService.GetFileDataAsync() is already sliced
+        // according to the given byte range, but the internal logic in TypedResults.Stream()
+        // will try to seek according to the byte range. Using a VirtualSeekableStream fixes
+        // that by making seeking a no-op.
+        return TypedResults.Stream(
+          stream: new VirtualSeekableStream(
+                data.Stream, data.Size, throwOnSeek: false),
+          contentType: data.ContentType,
+          fileDownloadName: filePath.Split('/').Last(),
+          enableRangeProcessing: true);
+    }
 
     private async Task<FileStreamHttpResult?> GetDataAsync(
         DatasetVersion datasetVersion,
